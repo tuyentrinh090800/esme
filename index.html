@@ -1,0 +1,277 @@
+
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>幸運大輪盤 - Vòng Quay May Mắn</title>
+    <style>
+        :root {
+            --primary-color: #e74c3c;
+            --secondary-color: #f1c40f;
+            --bg-color: #f8f9fa;
+            --text-color: #2c3e50;
+        }
+
+        body {
+            font-family: 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 1.8rem;
+            color: var(--primary-color);
+        }
+
+        .wheel-outer {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            margin: 20px auto;
+        }
+
+        /* Kim chỉ phần thưởng */
+        .pointer {
+            position: absolute;
+            top: -15px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 40px;
+            height: 40px;
+            z-index: 10;
+            filter: drop-shadow(0 2px 5px rgba(0,0,0,0.2));
+        }
+
+        .pointer::after {
+            content: '';
+            display: block;
+            width: 0;
+            height: 0;
+            border-left: 20px solid transparent;
+            border-right: 20px solid transparent;
+            border-top: 40px solid var(--primary-color);
+        }
+
+        #canvas {
+            border-radius: 50%;
+            border: 8px solid #fff;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            transition: transform 4s cubic-bezier(0.15, 0, 0.15, 1);
+        }
+
+        .controls {
+            margin-top: 30px;
+        }
+
+        button {
+            padding: 12px 40px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 5px 15px rgba(231, 76, 60, 0.3);
+            width: 100%;
+        }
+
+        button:hover:not(:disabled) {
+            background-color: #c0392b;
+            transform: translateY(-2px);
+        }
+
+        button:disabled {
+            background-color: #bdc3c7;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .result {
+            margin-top: 20px;
+            min-height: 28px;
+            font-weight: bold;
+            font-size: 1.2rem;
+            color: #d35400;
+        }
+
+        .probability-info {
+            margin-top: 20px;
+            font-size: 0.8rem;
+            color: #7f8c8d;
+            text-align: left;
+            border-top: 1px dashed #ddd;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>🎡 幸運大輪盤</h1>
+        
+        <div class="wheel-outer">
+            <div class="pointer"></div>
+            <canvas id="canvas" width="300" height="300"></canvas>
+        </div>
+
+        <div class="result" id="resultText">快來試試手氣吧！</div>
+
+        <div class="controls">
+            <button id="spinBtn">立即旋轉 (Quay ngay)</button>
+        </div>
+
+        <div class="probability-info" id="probList">
+            <!-- Danh sách xác suất hiển thị tại đây -->
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const spinBtn = document.getElementById('spinBtn');
+        const resultText = document.getElementById('resultText');
+        const probList = document.getElementById('probList');
+
+        // Danh sách phần thưởng cụ thể (Tiếng Trung Phồn thể)
+        const prizes = [
+            { text: "iPhone 15", color: "#f1c40f", weight: 1 },    // 1%
+            { text: "MacBook Air", color: "#e67e22", weight: 1 },  // 1%
+            { text: "1000元禮券", color: "#e74c3c", weight: 8 },  // 8% (Voucher 1000 tệ)
+            { text: "藍牙耳機", color: "#9b59b6", weight: 10 },    // 10% (Tai nghe Bluetooth)
+            { text: "精美小禮", color: "#3498db", weight: 20 },    // 20% (Quà lưu niệm)
+            { text: "50元現金券", color: "#2ecc71", weight: 30 },  // 30% (Voucher 50 tệ)
+            { text: "銘謝惠顧", color: "#95a5a6", weight: 30 }    // 30% (Chúc bạn may mắn lần sau)
+        ];
+
+        const numPrizes = prizes.length;
+        const arc = (2 * Math.PI) / numPrizes;
+        let currentRotation = 0;
+        let isSpinning = false;
+
+        // Vẽ vòng quay
+        function drawWheel() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const radius = canvas.width / 2;
+
+            prizes.forEach((prize, i) => {
+                const angle = i * arc;
+                
+                // Vẽ miếng bánh
+                ctx.beginPath();
+                ctx.fillStyle = prize.color;
+                ctx.moveTo(centerX, centerY);
+                ctx.arc(centerX, centerY, radius, angle, angle + arc);
+                ctx.fill();
+                ctx.strokeStyle = "rgba(255,255,255,0.4)";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Vẽ chữ
+                ctx.save();
+                ctx.translate(centerX, centerY);
+                ctx.rotate(angle + arc / 2);
+                ctx.fillStyle = "white";
+                // Điều chỉnh kích thước font dựa trên độ dài chữ
+                ctx.font = "bold 13px Arial";
+                ctx.textAlign = "right";
+                ctx.fillText(prize.text, radius - 15, 6);
+                ctx.restore();
+            });
+
+            // Vẽ tâm vòng quay
+            ctx.beginPath();
+            ctx.arc(centerX, centerY, 15, 0, 2 * Math.PI);
+            ctx.fillStyle = "white";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#e74c3c";
+            ctx.stroke();
+        }
+
+        // Hiển thị danh sách xác suất để tham khảo
+        function showProbabilities() {
+            const totalWeight = prizes.reduce((sum, p) => sum + p.weight, 0);
+            let html = "<strong>獎項及機率 (Giải thưởng & Xác suất):</strong><br>";
+            prizes.forEach(p => {
+                const prob = ((p.weight / totalWeight) * 100).toFixed(1);
+                html += `• ${p.text}: ${prob}%<br>`;
+            });
+            probList.innerHTML = html;
+        }
+
+        // Hàm xoay
+        function spin() {
+            if (isSpinning) return;
+            isSpinning = true;
+            spinBtn.disabled = true;
+            resultText.innerText = "正在抽獎中... (Đang quay...)";
+            resultText.style.color = "#2c3e50";
+
+            // 1. Tính toán kết quả dựa trên trọng số
+            const totalWeight = prizes.reduce((sum, p) => sum + p.weight, 0);
+            let random = Math.random() * totalWeight;
+            let prizeIndex = 0;
+            
+            for (let i = 0; i < prizes.length; i++) {
+                if (random < prizes[i].weight) {
+                    prizeIndex = i;
+                    break;
+                }
+                random -= prizes[i].weight;
+            }
+
+            // 2. Tính góc quay
+            const rotations = 8; // Quay 8 vòng cho kịch tính
+            const prizeAngle = 360 / numPrizes;
+            const targetAngle = 360 - (prizeIndex * prizeAngle) - (prizeAngle / 2) - 90;
+            
+            // Đảm bảo vòng quay luôn quay thuận chiều kim đồng hồ và tiếp tục từ vị trí hiện tại
+            const rotationStep = (rotations * 360) + targetAngle;
+            currentRotation += (rotationStep - (currentRotation % 360)) + 360 * rotations;
+            
+            canvas.style.transform = `rotate(${currentRotation}deg)`;
+
+            // 3. Xử lý sau khi dừng
+            setTimeout(() => {
+                isSpinning = false;
+                spinBtn.disabled = false;
+                const result = prizes[prizeIndex].text;
+                
+                if (result === "銘謝惠顧") {
+                    resultText.innerText = "可惜！再接再厲 💪";
+                    resultText.style.color = "#7f8c8d";
+                } else {
+                    resultText.innerText = `🎊 恭喜獲得：${result} 🎊`;
+                    resultText.style.color = "#e74c3c";
+                }
+            }, 4000);
+        }
+
+        spinBtn.addEventListener('click', spin);
+
+        // Khởi tạo ban đầu
+        drawWheel();
+        showProbabilities();
+    </script>
+</body>
+</html>
